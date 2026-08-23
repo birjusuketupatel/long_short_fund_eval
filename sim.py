@@ -201,6 +201,22 @@ def print_performance_statistics(statistics: pd.DataFrame) -> None:
     print(display.to_string())
 
 
+def print_return_correlations(returns: pd.DataFrame) -> None:
+    common_returns = returns.dropna()
+    if len(common_returns) < 2:
+        raise ValueError(
+            "At least two shared observations are required to calculate correlations"
+        )
+
+    correlations = common_returns.corr()
+    print(
+        "\nDaily excess return correlations "
+        f"({common_returns.index.min().date()} through "
+        f"{common_returns.index.max().date()}, n={len(common_returns):,}):"
+    )
+    print(correlations.to_string(float_format=lambda value: f"{value:.3f}"))
+
+
 def plot_cumulative_log_returns(
     returns: pd.DataFrame,
     path: Path = PLOT_FILE,
@@ -267,6 +283,7 @@ def main() -> None:
     )
     print(f"Wrote cumulative log excess return plot to {PLOT_FILE.name}.")
     print_performance_statistics(statistics)
+    print_return_correlations(report_returns)
 
 
 if __name__ == "__main__":
