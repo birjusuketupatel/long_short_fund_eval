@@ -127,6 +127,8 @@ are grouped together on the right.
 - `Mkt-RF`, `SMB`, `HML`, `RMW`, `CMA`, `WML`: Full-sample factor loadings.
 - `r2`: Full-sample regression R-squared.
 - `nobs`: Number of daily observations used in the full-sample regression.
+- `residual_stddev`: Daily sample standard deviation of the full-sample
+  regression residuals.
 - `subsample_cosine_similarity`: Average yearly cosine-similarity stability
   score.
 - `alpha_t`: T-statistic for `alpha`.
@@ -159,8 +161,10 @@ datasets from the Kenneth French Data Library.
 For each available U.S. factor date, the script multiplies QMNIX's six static
 full-sample loadings by `Mkt-RF`, `SMB`, `HML`, `RMW`, `CMA`, and `WML`. The
 regression alpha is deliberately set to zero rather than extrapolated backward.
-The resulting daily simulated excess return and `Mkt-RF` are written to
-`QMNIX_sim.csv`.
+Independent Gaussian white noise is then added with a standard deviation equal
+to that of QMNIX's full-sample regression residuals. A fixed random seed makes
+the simulation reproducible. The resulting daily simulated excess return and
+`Mkt-RF` are written to `QMNIX_sim.csv`.
 
 `QMNIX_sim.png` compares the two series from the beginning of their shared
 history through the latest cached observation.

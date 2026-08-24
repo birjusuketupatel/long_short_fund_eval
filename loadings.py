@@ -23,6 +23,7 @@ CACHE_DIR = BASE_DIR / "cache"
 FACTOR_COLUMNS = ["Mkt-RF", "SMB", "HML", "RMW", "CMA", "WML"]
 COEFFICIENT_COLUMNS = ["alpha", *FACTOR_COLUMNS]
 T_STAT_COLUMNS = [f"{column}_t" for column in COEFFICIENT_COLUMNS]
+RESIDUAL_STDDEV_COLUMN = "residual_stddev"
 MIN_YEARLY_OBS = 125
 START = "1900-01-01"
 
@@ -138,6 +139,7 @@ def run_factor_regression(data: pd.DataFrame) -> pd.Series:
     )
     result["r2"] = model.rsquared
     result["nobs"] = int(model.nobs)
+    result[RESIDUAL_STDDEV_COLUMN] = model.resid.std(ddof=1)
     return pd.Series(result)
 
 
@@ -200,6 +202,7 @@ def calculate_fund_loadings(
         *COEFFICIENT_COLUMNS,
         "r2",
         "nobs",
+        RESIDUAL_STDDEV_COLUMN,
         "subsample_cosine_similarity",
         *T_STAT_COLUMNS,
     ]

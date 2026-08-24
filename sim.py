@@ -13,6 +13,7 @@ import pandas as pd
 from loadings import (
     FACTOR_COLUMNS,
     FUND_RETURNS_FILE,
+    RESIDUAL_STDDEV_COLUMN,
     load_fund_returns,
     read_famafrench_dataset,
 )
@@ -31,6 +32,7 @@ SIMULATION_COLUMN = "QMNIX_SIM_EXCESS_RETURN"
 REAL_QMNIX_COLUMN = "QMNIX_REAL_EXCESS_RETURN"
 BENCHMARK_COLUMN = "Mkt-RF"
 TRADING_DAYS_PER_YEAR = 252
+RANDOM_SEED = 0
 
 
 def load_qmnix_loadings(path: Path = LOADINGS_FILE) -> pd.Series:
@@ -40,7 +42,7 @@ def load_qmnix_loadings(path: Path = LOADINGS_FILE) -> pd.Series:
         )
 
     loadings = pd.read_csv(path, dtype={"TICKER": "string"})
-    required = {"TICKER", *FACTOR_COLUMNS}
+    required = {"TICKER", *FACTOR_COLUMNS, RESIDUAL_STDDEV_COLUMN}
     missing = required - set(loadings.columns)
     if missing:
         raise ValueError(
@@ -49,7 +51,8 @@ def load_qmnix_loadings(path: Path = LOADINGS_FILE) -> pd.Series:
         )
 
     tickers = loadings["TICKER"].fillna("").str.strip()
-    qmnix = loadings.loc[tickers == TICKER, FACTOR_COLUMNS]
+    simulation_parameters = [*FACTOR_COLUMNS, RESIDUAL_STDDEV_COLUMN]
+    qmnix = loadings.loc[tickers == TICKER, simulation_parameters]
     if len(qmnix) != 1:
         raise ValueError(
             f"{path.name} must contain exactly one {TICKER} row; found {len(qmnix)}"
@@ -65,6 +68,11 @@ def load_qmnix_loadings(path: Path = LOADINGS_FILE) -> pd.Series:
         raise ValueError(
             f"{path.name} contains invalid {TICKER} loading(s): "
             f"{', '.join(invalid)}"
+        )
+
+    if coefficients[RESIDUAL_STDDEV_COLUMN] < 0.0:
+        raise ValueError(
+            f"{path.name} contains a negative {TICKER} residual standard deviation"
         )
 
     coefficients.name = TICKER
@@ -110,8 +118,21 @@ def load_us_factors() -> pd.DataFrame:
 def simulate_excess_returns(
     factors: pd.DataFrame,
     coefficients: pd.Series,
+    rng: np.random.Generator | None = None,
 ) -> pd.DataFrame:
-    simulated = factors[FACTOR_COLUMNS].dot(coefficients[FACTOR_COLUMNS]) + ALPHA
+    if rng is None:
+        rng = np.random.default_rng(RANDOM_SEED)
+
+    residual_noise = rng.normal(
+        loc=0.0,
+        scale=coefficients[RESIDUAL_STDDEV_COLUMN],
+        size=len(factors),
+    )
+    simulated = (
+        factors[FACTOR_COLUMNS].dot(coefficients[FACTOR_COLUMNS])
+        + ALPHA
+        + residual_noise
+    )
     output = pd.DataFrame(
         {
             SIMULATION_COLUMN: simulated,
