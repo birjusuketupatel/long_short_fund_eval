@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
+
+from matplotlib.ticker import StrMethodFormatter
 
 import matplotlib
 
@@ -21,21 +24,16 @@ from loadings import (
 
 BASE_DIR = Path(__file__).resolve().parent
 LOADINGS_FILE = BASE_DIR / "loadings.csv"
-SIMULATION_FILE = BASE_DIR / "QRPIX_sim.csv"
-PLOT_FILE = BASE_DIR / "QRPIX_sim.png"
-
-TICKER = "QRPIX"
+DEFAULT_TICKER = "QRPIX"
 ALPHA = 0.0
 US_FF5_DATASET = "F-F_Research_Data_5_Factors_2x3_daily"
 US_MOMENTUM_DATASET = "F-F_Momentum_Factor_daily"
-SIMULATION_COLUMN = "QRPIX_SIM_EXCESS_RETURN"
-REAL_QMNIX_COLUMN = "QRPIX_REAL_EXCESS_RETURN"
 BENCHMARK_COLUMN = "Mkt-RF"
 TRADING_DAYS_PER_YEAR = 252
 RANDOM_SEED = 0
 
 
-def load_qmnix_loadings(path: Path = LOADINGS_FILE) -> pd.Series:
+def load_fund_loadings(ticker: str, path: Path = LOADINGS_FILE) -> pd.Series:
     if not path.exists():
         raise FileNotFoundError(
             f"Could not find {path}. Run `python loadings.py` before `python sim.py`."
@@ -50,15 +48,15 @@ def load_qmnix_loadings(path: Path = LOADINGS_FILE) -> pd.Series:
             f"{', '.join(sorted(missing))}"
         )
 
-    tickers = loadings["TICKER"].fillna("").str.strip()
+    tickers = loadings["TICKER"].fillna("").str.strip().str.upper()
     simulation_parameters = [*FACTOR_COLUMNS, RESIDUAL_STDDEV_COLUMN]
-    qmnix = loadings.loc[tickers == TICKER, simulation_parameters]
-    if len(qmnix) != 1:
+    fund = loadings.loc[tickers == ticker, simulation_parameters]
+    if len(fund) != 1:
         raise ValueError(
-            f"{path.name} must contain exactly one {TICKER} row; found {len(qmnix)}"
+            f"{path.name} must contain exactly one {ticker} row; found {len(fund)}"
         )
 
-    coefficients = qmnix.iloc[0].apply(pd.to_numeric, errors="coerce")
+    coefficients = fund.iloc[0].apply(pd.to_numeric, errors="coerce")
     invalid = [
         column
         for column, value in coefficients.items()
@@ -66,16 +64,16 @@ def load_qmnix_loadings(path: Path = LOADINGS_FILE) -> pd.Series:
     ]
     if invalid:
         raise ValueError(
-            f"{path.name} contains invalid {TICKER} loading(s): "
+            f"{path.name} contains invalid {ticker} loading(s): "
             f"{', '.join(invalid)}"
         )
 
     if coefficients[RESIDUAL_STDDEV_COLUMN] < 0.0:
         raise ValueError(
-            f"{path.name} contains a negative {TICKER} residual standard deviation"
+            f"{path.name} contains a negative {ticker} residual standard deviation"
         )
 
-    coefficients.name = TICKER
+    coefficients.name = ticker
     return coefficients.astype("float64")
 
 
@@ -135,7 +133,7 @@ def simulate_excess_returns(
     )
     output = pd.DataFrame(
         {
-            SIMULATION_COLUMN: simulated,
+            f"{coefficients.name}_SIM_EXCESS_RETURN": simulated,
             BENCHMARK_COLUMN: factors[BENCHMARK_COLUMN],
         },
         index=factors.index,
@@ -152,26 +150,26 @@ def simulate_excess_returns(
     return output
 
 
-def load_real_qmnix_excess_returns(factors: pd.DataFrame) -> pd.Series:
+def load_actual_excess_returns(ticker: str, factors: pd.DataFrame) -> pd.Series:
     fund_returns = load_fund_returns(FUND_RETURNS_FILE)
-    qmnix = fund_returns.loc[
-        fund_returns["TICKER"] == TICKER, ["TOTAL_RETURN"]
+    fund = fund_returns.loc[
+        fund_returns["TICKER"] == ticker, ["TOTAL_RETURN"]
     ]
-    if qmnix.empty:
-        raise ValueError(f"No fund returns found for {TICKER}")
+    if fund.empty:
+        raise ValueError(f"No fund returns found for {ticker}")
 
-    data = factors[["RF"]].join(qmnix, how="inner").dropna()
+    data = factors[["RF"]].join(fund, how="inner").dropna()
     if data.empty:
-        raise ValueError(f"No overlapping {TICKER} and U.S. risk-free returns found")
+        raise ValueError(f"No overlapping {ticker} and U.S. risk-free returns found")
 
     excess_returns = data["TOTAL_RETURN"] - data["RF"]
     if excess_returns.le(-1.0).any():
         first_date = excess_returns.index[excess_returns.le(-1.0)][0].date()
         raise ValueError(
-            f"Cannot compute geometric returns because the real {TICKER} excess "
+            f"Cannot compute geometric returns because the real {ticker} excess "
             f"return is at or below -100% on {first_date}"
         )
-    excess_returns.name = REAL_QMNIX_COLUMN
+    excess_returns.name = f"{ticker}_REAL_EXCESS_RETURN"
     return excess_returns
 
 
@@ -240,7 +238,8 @@ def print_return_correlations(returns: pd.DataFrame) -> None:
 
 def plot_cumulative_log_returns(
     returns: pd.DataFrame,
-    path: Path = PLOT_FILE,
+    ticker: str,
+    path: Path,
 ) -> None:
     cumulative_log_returns = np.log1p(returns).cumsum()
     cumulative_log_returns = pd.concat(
@@ -257,8 +256,8 @@ def plot_cumulative_log_returns(
     fig, ax = plt.subplots(figsize=(12, 7))
     ax.plot(
         cumulative_log_returns.index,
-        cumulative_log_returns[SIMULATION_COLUMN],
-        label="QMNIX simulation",
+        cumulative_log_returns[f"{ticker}_SIM_EXCESS_RETURN"],
+        label=f"{ticker} simulation",
         linewidth=1.5,
     )
     ax.plot(
@@ -268,7 +267,7 @@ def plot_cumulative_log_returns(
         linewidth=1.25,
     )
     ax.axhline(0.0, color="black", linewidth=0.7, alpha=0.5)
-    ax.set_title("QMNIX Simulation vs. U.S. Market")
+    ax.set_title(f"{ticker} Simulation vs. U.S. Market")
     ax.set_xlabel("Date")
     ax.set_ylabel("Cumulative log excess return")
     ax.grid(True, alpha=0.25)
@@ -278,31 +277,64 @@ def plot_cumulative_log_returns(
     plt.close(fig)
 
 
+def plot_equity_curves(
+    ticker: str, actual: pd.Series, simulated: pd.Series, path: Path
+) -> None:
+    returns = pd.DataFrame({"Actual": actual, "Simulated": simulated}).dropna()
+    equity = 100 * (1 + returns).cumprod()
+    start = returns.index[0] - pd.offsets.BDay()
+    equity.loc[start] = 100
+    equity = equity.sort_index()
+
+    fig, ax = plt.subplots(figsize=(12, 7))
+    for label, color in [("Actual", "#126459"), ("Simulated", "#cb5727")]:
+        ax.plot(equity.index, equity[label], label=label, color=color, linewidth=1.4)
+    ax.yaxis.set_major_formatter(StrMethodFormatter("${x:,.0f}"))
+    ax.set_ylabel("Value of $100 invested")
+    ax.set_title(f"{ticker} | Actual vs. simulated growth of $100")
+    ax.grid(alpha=0.2)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=160)
+    plt.close(fig)
+
+
 def main() -> None:
-    coefficients = load_qmnix_loadings()
+    parser = argparse.ArgumentParser(description="Simulate a fund using its factor loadings.")
+    parser.add_argument("ticker", nargs="?", default=DEFAULT_TICKER,
+                        help="Fund ticker in loadings.csv (default %(default)s)")
+    ticker = parser.parse_args().ticker.strip().upper()
+    try:
+        coefficients = load_fund_loadings(ticker)
+    except ValueError as error:
+        parser.error(str(error))
+
     factors = load_us_factors()
     simulation = simulate_excess_returns(factors, coefficients)
-
-    simulation.to_csv(
-        SIMULATION_FILE,
-        index=True,
-        date_format="%Y-%m-%d",
-        float_format="%.10f",
-    )
-    plot_cumulative_log_returns(simulation)
-    real_qmnix = load_real_qmnix_excess_returns(factors)
-    report_returns = simulation.join(real_qmnix, how="outer")
-    report_returns = report_returns[
-        [SIMULATION_COLUMN, REAL_QMNIX_COLUMN, BENCHMARK_COLUMN]
-    ]
+    actual = load_actual_excess_returns(ticker, factors)
+    sim_column = f"{ticker}_SIM_EXCESS_RETURN"
+    report_returns = simulation.join(actual)[[sim_column, actual.name, BENCHMARK_COLUMN]]
     statistics = calculate_performance_statistics(report_returns)
+
+    simulation_file = BASE_DIR / f"{ticker}_sim.csv"
+    market_plot = BASE_DIR / f"{ticker}_sim.png"
+    daily_plot = BASE_DIR / f"{ticker}_sim_daily.png"
+    simulation.to_csv(simulation_file, date_format="%Y-%m-%d", float_format="%.10f")
+    plot_cumulative_log_returns(simulation, ticker, market_plot)
+
+    # Add back the same daily risk-free rate to both excess returns.
+    rf = factors.loc[actual.index, "RF"]
+    plot_equity_curves(
+        ticker, actual + rf, simulation.loc[actual.index, sim_column] + rf, daily_plot
+    )
 
     print(
         f"Wrote {len(simulation):,} daily observations from "
         f"{simulation.index.min().date()} through {simulation.index.max().date()} "
-        f"to {SIMULATION_FILE.name}."
+        f"to {simulation_file.name}."
     )
-    print(f"Wrote cumulative log excess return plot to {PLOT_FILE.name}.")
+    print(f"Wrote cumulative log excess return plot to {market_plot.name}.")
+    print(f"Wrote equity curve comparison to {daily_plot.name}.")
     print_performance_statistics(statistics)
     print_return_correlations(report_returns)
 

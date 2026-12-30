@@ -17,8 +17,8 @@ a subsample cosine-similarity stability score.
 - `download_market_data.py`: Optional helper that downloads or updates
   `fund_returns.csv` from Yahoo Finance adjusted-close prices.
 - `loadings.py`: Runs the factor regressions and writes `loadings.csv`.
-- `sim.py`: Applies QRPIX's static factor loadings to the full history of U.S.
-  factor returns and writes the simulated return series and comparison plot.
+- `sim.py`: Applies the selected fund's static factor loadings to the full history of U.S.
+  factor returns and writes the simulated return series and comparison plots.
 - `cache/`: Stores downloaded Fama-French factor datasets so later runs do not
   need to download them again.
 - `loadings.csv`: Generated output from `loadings.py`.
@@ -147,24 +147,30 @@ the factor exposures remain similar across years. A fund with attractive
 loadings but unstable subsample similarity may be harder to use as a predictable
 portfolio building block.
 
-## Simulating QRPIX History
+## Simulating a fund
 
 After generating `loadings.csv`, run:
 
 ```powershell
-python sim.py
+python sim.py VMNFX
 ```
 
-The script downloads the daily U.S. Fama-French five-factor and momentum
+Use any ticker with loadings and fund returns. Omitting the ticker selects QRPIX.
+Each run saves files under the selected ticker.
+
+The script loads the daily U.S. Fama-French five-factor and momentum
 datasets from the Kenneth French Data Library.
 
-For each available U.S. factor date, the script multiplies QRPIX's six static
+For each available U.S. factor date, the script multiplies the selected fund's six static
 full-sample loadings by `Mkt-RF`, `SMB`, `HML`, `RMW`, `CMA`, and `WML`. The
 regression alpha is deliberately set to zero rather than extrapolated backward.
 Independent Gaussian white noise is then added with a standard deviation equal
-to that of QRPIX's full-sample regression residuals. A fixed random seed makes
+to that of the selected fund's full-sample regression residuals. A fixed random seed makes
 the simulation reproducible. The resulting daily simulated excess return and
-`Mkt-RF` are written to `QRPIX_sim.csv`.
+`Mkt-RF` are written to `VMNFX_sim.csv`.
 
-`QRPIX_sim.png` compares the two series from the beginning of their shared
+`VMNFX_sim.png` compares the two series from the beginning of their shared
 history through the latest cached observation.
+
+`VMNFX_sim_daily.png` compares the growth of $100 in the actual and simulated
+fund. Both curves compound daily total returns over the same trading dates.
